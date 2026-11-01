@@ -4,7 +4,7 @@
 #   .\scripts\autostart.ps1 start      – bật lại
 #   .\scripts\autostart.ps1 status     – xem đang chạy không + 20 dòng log cuối
 #   .\scripts\autostart.ps1 uninstall  – gỡ tự chạy và tắt bot
-param([ValidateSet("install", "uninstall", "start", "stop", "status")][string]$Action = "status")
+param([ValidateSet("install", "uninstall", "start", "stop", "status", "toggle")][string]$Action = "status")
 
 $TaskName = "TelegramReminderBot"
 $root = Split-Path -Parent $PSScriptRoot
@@ -13,7 +13,8 @@ $vbs = Join-Path $PSScriptRoot "start-hidden.vbs"
 function Get-BotProcesses {
   # Vòng lặp run-forever.ps1 của project này + các tiến trình con (cmd → node), không đụng node khác
   $all = Get-CimInstance Win32_Process
-  $found = @($all | Where-Object { $_.Name -eq "powershell.exe" -and $_.CommandLine -like "*$root\scripts\run-forever.ps1*" })
+  $runnerPattern = '(?i)-File\s+"?' + [regex]::Escape((Join-Path $PSScriptRoot 'run-forever.ps1')) + '"?\s*$'
+  $found = @($all | Where-Object { $_.Name -eq "powershell.exe" -and $_.ProcessId -ne $PID -and $_.CommandLine -match $runnerPattern })
   $queue = [System.Collections.Generic.Queue[object]]::new()
   $found | ForEach-Object { $queue.Enqueue($_) }
   while ($queue.Count) {
@@ -30,7 +31,7 @@ function Stop-Bot {
 
 function Start-Bot {
   if (Get-BotProcesses | Where-Object Name -eq "powershell.exe") { Write-Host "Bot đang chạy rồi."; return }
-  Start-Process wscript.exe -ArgumentList "`"$vbs`""
+  Start-Process wscript.exe -ArgumentList "`"$vbs`"" -WindowStyle Hidden
   Write-Host "Đã bật bot chạy ngầm. Log: $root\data\bot.log"
 }
 
@@ -51,6 +52,16 @@ switch ($Action) {
     Write-Host "Đã gỡ tự chạy và tắt bot."
   }
   "start" { Start-Bot }
+  "toggle" {
+    Add-Type -AssemblyName System.Windows.Forms
+    if (Get-BotProcesses) {
+      Stop-Bot
+      [System.Windows.Forms.MessageBox]::Show("Bot da TAT. Bam lai shortcut de bat.", "Telegram Reminder Bot") | Out-Null
+    } else {
+      Start-Bot
+      [System.Windows.Forms.MessageBox]::Show("Bot da BAT va chay ngam.", "Telegram Reminder Bot") | Out-Null
+    }
+  }
   "stop" { Stop-Bot; Write-Host "Đã tắt bot." }
   "status" {
     $p = Get-BotProcesses

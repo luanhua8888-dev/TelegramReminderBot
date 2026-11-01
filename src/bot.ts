@@ -1,6 +1,7 @@
 import { Bot, Keyboard, InputFile, type Context } from "grammy";
 import { accessMiddleware, isHost, registerHostCommands } from "./access.ts";
 import { config, llmEnabled, sttEnabled } from "./config.ts";
+import { broadcast, broadcastRecipients } from "./broadcast.ts";
 import type { Db } from "./db.ts";
 import {
   createFarmService,
@@ -86,6 +87,7 @@ Lệnh:
 ⚠️ Ghi chú được lưu trên máy của chủ bot. Đừng ghi thông tin nhạy cảm: tên bệnh nhân, số giấy tờ, mật khẩu... (Bot có lớp bảo vệ tự động chặn thông tin tài chính và nội dung nhạy cảm).`;
 
 const HOST_HELP = `
+/mu_all – gửi thông tin MU cho mọi người dùng đã được duyệt
 
 <b>Lệnh của chủ bot</b>
 /users – người dùng và yêu cầu chờ duyệt
@@ -285,6 +287,28 @@ export function createBot(db: Db, tasks: TaskService) {
   }
 
   bot.command(["mu", "hang", "manutd"], handleMu);
+
+  let muBroadcastRunning = false;
+  bot.command("mu_all", async (ctx) => {
+    if (!isHost(ctx.chat.id)) return ctx.reply("Lệnh này chỉ dành cho chủ bot.");
+    if (muBroadcastRunning) return ctx.reply("Đang gửi thông báo MU, vui lòng chờ hoàn tất.");
+    muBroadcastRunning = true;
+    try {
+      const status = await fetchMuStatus(true);
+      const text = formatMuMessage(status);
+      const recipients = broadcastRecipients(db.listUsers(), config.allowedChatIds, config.ownerChatId);
+      await ctx.reply(`Đang gửi thông tin MU tới ${recipients.length} chat…`);
+      const result = await broadcast(recipients, (chatId) => bot.api.sendMessage(chatId, text, {
+        parse_mode: "HTML",
+        reply_markup: muKeyboard(status.nextMatch?.kickoffEpoch),
+      }));
+      return await ctx.reply(`Đã gửi thông tin MU: ${result.sent}/${recipients.length} chat thành công, ${result.failed} thất bại.`);
+    } catch {
+      return await ctx.reply("Chưa gửi được thông báo MU. Bạn thử lại sau nhé.");
+    } finally {
+      muBroadcastRunning = false;
+    }
+  });
 
   function handleFarm(ctx: Context) {
     const user = farm.getUser(ctx.chat!.id);

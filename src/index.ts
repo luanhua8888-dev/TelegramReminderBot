@@ -23,6 +23,7 @@ if (config.ownerChatId) {
   await bot.api
     .setMyCommands(
       [
+        { command: "mu_all", description: "Gửi thông tin MU cho mọi người dùng" },
         { command: "list", description: "Việc chưa xong" },
         { command: "today", description: "Việc hôm nay" },
         { command: "move", description: "Dời giờ: /move 12 mai 10h" },
